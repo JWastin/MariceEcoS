@@ -417,6 +417,19 @@ function updateLight() {
   readout.textContent = `At ${z} m: ${p >= 0.01 ? p.toFixed(2) : "<0.01"} % of surface light — ${zoneOf(z)} zone`;
 }
 slider.addEventListener("input", updateLight);
+chart.addEventListener("mousemove", e => {
+  const r = chart.getBoundingClientRect();
+  const ySvg = (e.clientY - r.top) / r.height * CH;
+  const z = Math.max(0, Math.min(1000, (ySvg - PAD_T) / (CH - PAD_T - PAD_B) * 1000));
+  const p = lightAt(z);
+  const m = document.getElementById("light-marker");
+  m.setAttribute("x1", PAD_L); m.setAttribute("x2", CW - PAD_R);
+  m.setAttribute("y1", cy(z)); m.setAttribute("y2", cy(z));
+  const d = document.getElementById("light-dot");
+  d.setAttribute("cx", cx(p)); d.setAttribute("cy", cy(z));
+  readout.textContent = `Cursor at ${Math.round(z)} m: ${p >= 0.01 ? p.toFixed(2) : "<0.01"} % of surface light — ${zoneOf(z)} zone`;
+});
+chart.addEventListener("mouseleave", updateLight);
 drawLightChart();
 
 addEventListener("resize", draw);
