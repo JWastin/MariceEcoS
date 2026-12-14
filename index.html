@@ -80,6 +80,14 @@
     font-size: 12px; cursor: pointer;
   }
   #reset:hover { background: rgba(79, 216, 255, 0.12); }
+  #light-panel { border-bottom: 1px solid var(--line); padding-bottom: 14px; margin-bottom: 14px; }
+  #light-panel h2 { font-size: 15px; margin-bottom: 4px; }
+  .lp-sub { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  #light-chart { width: 100%; height: auto; background: rgba(2, 20, 31, 0.6); border: 1px solid var(--line); border-radius: 8px; }
+  #depth-slider { width: 100%; margin: 10px 0 6px; accent-color: var(--accent); }
+  #depth-readout { font-size: 13px; color: var(--accent); min-height: 18px; }
+  .zones { list-style: none; margin-top: 8px; }
+  .zones li { font-size: 12px; color: var(--muted); padding: 2px 0; }
 </style>
 </head>
 <body>
@@ -90,9 +98,23 @@
     <p>Click a species to trace its energy flow. Arrows point from prey → predator.</p>
   </header>
   <div id="graph-wrap"><svg id="graph"></svg></div>
-  <aside id="info">
-    <h2>Select a species</h2>
-    <p>Click any organism in the food web to see what it eats, what eats it, and its role in the ecosystem.</p>
+  <aside>
+    <div id="light-panel">
+      <h2>☀️ Sunlight vs depth</h2>
+      <p class="lp-sub">Light decays exponentially with depth (Beer–Lambert). Drag the slider:</p>
+      <svg id="light-chart" viewBox="0 0 260 180"></svg>
+      <input type="range" id="depth-slider" min="0" max="1000" value="60" step="5">
+      <div id="depth-readout"></div>
+      <ul class="zones">
+        <li><span class="dot" style="background:#ffe066"></span>Euphotic (sunlit) 0–200 m — photosynthesis possible</li>
+        <li><span class="dot" style="background:#8a7a5c"></span>Dysphotic (twilight) 200–1000 m — too dark for photosynthesis</li>
+        <li><span class="dot" style="background:#0a1620"></span>Aphotic (midnight) below 1000 m — no sunlight at all</li>
+      </ul>
+    </div>
+    <div id="info">
+      <h2>Select a species</h2>
+      <p>Click any organism in the food web to see what it eats, what eats it, and its role in the ecosystem.</p>
+    </div>
   </aside>
   <div id="legend"></div>
 </div>
@@ -271,6 +293,71 @@ function animate() {
   });
   requestAnimationFrame(animate);
 }
+
+const K_ATT = 0.05;
+const lightAt = z => 100 * Math.exp(-K_ATT * z);
+const zoneOf = z => z <= 200 ? "Euphotic (sunlit)" : z <= 1000 ? "Dysphotic (twilight)" : "Aphotic (midnight)";
+const chart = document.getElementById("light-chart");
+const slider = document.getElementById("depth-slider");
+const readout = document.getElementById("depth-readout");
+const CW = 260, CH = 180, PAD_L = 34, PAD_T = 10, PAD_B = 24, PAD_R = 8;
+const cy = z => PAD_T + (z / 1000) * (CH - PAD_T - PAD_B);
+const cx = p => PAD_L + (p / 100) * (CW - PAD_L - PAD_R);
+function drawLightChart() {
+  chart.innerHTML = "";
+  const bands = [[0, 200, "rgba(255,224,102,0.10)"], [200, 1000, "rgba(138,122,92,0.10)"], [1000, 1000, "rgba(10,22,32,0.0)"]];
+  bands.slice(0, 2).forEach(([a, b, c]) => {
+    const r = document.createElementNS(NS, "rect");
+    r.setAttribute("x", PAD_L); r.setAttribute("y", cy(a));
+    r.setAttribute("width", CW - PAD_L - PAD_R); r.setAttribute("height", cy(b) - cy(a));
+    r.setAttribute("fill", c);
+    chart.appendChild(r);
+  });
+  [0, 200, 1000].forEach(z => {
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("x", PAD_L - 4); t.setAttribute("y", cy(z) + 4);
+    t.setAttribute("text-anchor", "end"); t.setAttribute("font-size", "10");
+    t.setAttribute("fill", "#8fb8c4"); t.textContent = z + " m";
+    chart.appendChild(t);
+    const ln = document.createElementNS(NS, "line");
+    ln.setAttribute("x1", PAD_L); ln.setAttribute("x2", CW - PAD_R);
+    ln.setAttribute("y1", cy(z)); ln.setAttribute("y2", cy(z));
+    ln.setAttribute("stroke", "rgba(126,220,255,0.15)");
+    chart.appendChild(ln);
+  });
+  const xt = document.createElementNS(NS, "text");
+  xt.setAttribute("x", (PAD_L + CW - PAD_R) / 2); xt.setAttribute("y", CH - 6);
+  xt.setAttribute("text-anchor", "middle"); xt.setAttribute("font-size", "10");
+  xt.setAttribute("fill", "#8fb8c4"); xt.textContent = "% of surface light";
+  chart.appendChild(xt);
+  let d = "";
+  for (let z = 0; z <= 1000; z += 10) d += (z === 0 ? "M" : "L") + cx(lightAt(z)).toFixed(1) + " " + cy(z).toFixed(1) + " ";
+  const curve = document.createElementNS(NS, "path");
+  curve.setAttribute("d", d); curve.setAttribute("fill", "none");
+  curve.setAttribute("stroke", "#ffe066"); curve.setAttribute("stroke-width", 2.5);
+  chart.appendChild(curve);
+  const marker = document.createElementNS(NS, "line");
+  marker.id = "light-marker";
+  marker.setAttribute("stroke", "#4fd8ff"); marker.setAttribute("stroke-width", 2);
+  marker.setAttribute("stroke-dasharray", "4 3");
+  chart.appendChild(marker);
+  const dot = document.createElementNS(NS, "circle");
+  dot.id = "light-dot"; dot.setAttribute("r", 4.5);
+  dot.setAttribute("fill", "#4fd8ff"); dot.setAttribute("stroke", "#fff");
+  chart.appendChild(dot);
+  updateLight();
+}
+function updateLight() {
+  const z = +slider.value, p = lightAt(z);
+  const m = document.getElementById("light-marker");
+  m.setAttribute("x1", PAD_L); m.setAttribute("x2", CW - PAD_R);
+  m.setAttribute("y1", cy(z)); m.setAttribute("y2", cy(z));
+  const d = document.getElementById("light-dot");
+  d.setAttribute("cx", cx(p)); d.setAttribute("cy", cy(z));
+  readout.textContent = `At ${z} m: ${p >= 0.01 ? p.toFixed(2) : "<0.01"} % of surface light — ${zoneOf(z)} zone`;
+}
+slider.addEventListener("input", updateLight);
+drawLightChart();
 
 addEventListener("resize", draw);
 draw();
