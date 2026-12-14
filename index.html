@@ -80,6 +80,16 @@
     font-size: 12px; cursor: pointer;
   }
   #reset:hover { background: rgba(79, 216, 255, 0.12); }
+  @media (max-width: 900px) {
+    #app {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto 55vh auto auto;
+      grid-template-areas: "header" "graph" "side" "legend";
+      overflow-y: auto;
+    }
+    html, body { overflow: auto; }
+    aside { border-left: none; border-top: 1px solid var(--line); }
+  }
   #light-panel { border-bottom: 1px solid var(--line); padding-bottom: 14px; margin-bottom: 14px; }
   #light-panel h2 { font-size: 15px; margin-bottom: 4px; }
   .lp-sub { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
