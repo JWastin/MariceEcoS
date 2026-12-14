@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Marine Ecosystem — Trophic Network</title>
+<style>
+  :root {
+    --deep: #02141f;
+    --panel: rgba(6, 34, 48, 0.82);
+    --line: rgba(126, 220, 255, 0.25);
+    --text: #d8f1f7;
+    --muted: #8fb8c4;
+    --accent: #4fd8ff;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    background: var(--deep);
+    color: var(--text);
+  }
+  #ocean { position: fixed; inset: 0; z-index: 0; }
+  #app {
+    position: relative; z-index: 1;
+    height: 100%;
+    display: grid;
+    grid-template-columns: 1fr 320px;
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas: "header header" "graph side" "legend legend";
+  }
+  header {
+    grid-area: header;
+    padding: 14px 22px;
+    display: flex; align-items: baseline; gap: 16px;
+    background: linear-gradient(180deg, rgba(2,20,31,0.95), rgba(2,20,31,0.55));
+  }
+  header h1 { font-size: 20px; font-weight: 600; letter-spacing: 0.5px; }
+  header p { font-size: 13px; color: var(--muted); }
+  #graph-wrap { grid-area: graph; position: relative; min-height: 0; }
+  svg { width: 100%; height: 100%; display: block; }
+  .level-label { fill: var(--muted); font-size: 12px; letter-spacing: 2px; text-transform: uppercase; }
+  .edge { stroke: rgba(126, 220, 255, 0.35); stroke-width: 1.6; fill: none; transition: stroke 0.2s, stroke-width 0.2s, opacity 0.2s; }
+  .edge.flow { stroke: var(--accent); stroke-width: 3; opacity: 1; }
+  .edge.dim { opacity: 0.06; }
+  .node { cursor: pointer; }
+  .node circle { transition: r 0.15s, stroke 0.15s; }
+  .node:hover circle, .node.selected circle { stroke: #fff; stroke-width: 2.5; }
+  .node.dim { opacity: 0.25; }
+  .node text { fill: var(--text); font-size: 12.5px; text-anchor: middle; pointer-events: none; text-shadow: 0 1px 3px #000; }
+  .node .emoji { font-size: 22px; text-anchor: middle; pointer-events: none; }
+  aside {
+    grid-area: side;
+    background: var(--panel);
+    border-left: 1px solid var(--line);
+    padding: 18px;
+    overflow-y: auto;
+    backdrop-filter: blur(6px);
+  }
+  aside h2 { font-size: 16px; margin-bottom: 4px; }
+  aside .trophic { font-size: 12px; color: var(--accent); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; }
+  aside p { font-size: 13px; line-height: 1.55; color: var(--text); margin-bottom: 12px; }
+  aside h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 10px 0 4px; }
+  aside ul { list-style: none; font-size: 13px; }
+  aside li { padding: 3px 0 3px 14px; position: relative; cursor: pointer; }
+  aside li::before { content: "▸"; position: absolute; left: 0; color: var(--accent); }
+  aside li:hover { color: var(--accent); }
+  #legend {
+    grid-area: legend;
+    display: flex; gap: 22px; align-items: center;
+    padding: 10px 22px; font-size: 12px; color: var(--muted);
+    background: rgba(2, 20, 31, 0.85);
+    border-top: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  #reset {
+    margin-left: auto; background: transparent; color: var(--accent);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px;
+    font-size: 12px; cursor: pointer;
+  }
+  #reset:hover { background: rgba(79, 216, 255, 0.12); }
+</style>
+</head>
+<body>
+<canvas id="ocean"></canvas>
+<div id="app">
+  <header>
+    <h1>🌊 Marine Ecosystem — Trophic Network</h1>
+    <p>Click a species to trace its energy flow. Arrows point from prey → predator.</p>
+  </header>
+  <div id="graph-wrap"><svg id="graph"></svg></div>
+  <aside id="info">
+    <h2>Select a species</h2>
+    <p>Click any organism in the food web to see what it eats, what eats it, and its role in the ecosystem.</p>
+  </aside>
+  <div id="legend"></div>
+</div>
+
+<script>
+const LEVELS = [
+  { name: "Producers",            color: "#3ddc84", y: 0.10 },
+  { name: "Primary Consumers",    color: "#ffd166", y: 0.34 },
+  { name: "Secondary Consumers",  color: "#ff9f43", y: 0.58 },
+  { name: "Tertiary Consumers",   color: "#ff6b6b", y: 0.80 },
+  { name: "Apex Predators",       color: "#c77dff", y: 0.96 },
+];
+
+const NODES = [
+  { id: "phyto",   name: "Phytoplankton",  emoji: "🦠", level: 0, x: 0.22, info: "Microscopic algae that convert sunlight into energy via photosynthesis. The base of nearly all ocean food webs." },
+  { id: "algae",   name: "Seaweed / Kelp", emoji: "🌿", level: 0, x: 0.78, info: "Large photosynthetic algae forming kelp forests that shelter hundreds of species." },
+  { id: "zoo",     name: "Zooplankton",    emoji: "🪼", level: 1, x: 0.22, info: "Drifting tiny animals that graze on phytoplankton; a key link between producers and fish." },
+  { id: "urchin",  name: "Sea Urchin",     emoji: "🦔", level: 1, x: 0.55, info: "Grazes on kelp and algae. Overpopulation can strip kelp forests bare." },
+  { id: "clam",    name: "Clams & Mussels",emoji: "🐚", level: 1, x: 0.82, info: "Filter feeders that strain plankton from the water, improving clarity." },
+  { id: "herring", name: "Herring",        emoji: "🐟", level: 2, x: 0.16, info: "Small schooling fish that eat zooplankton and are eaten by almost everything larger." },
+  { id: "sardine", name: "Sardines",       emoji: "🐠", level: 2, x: 0.42, info: "Oily schooling fish feeding on plankton; a major food source for seabirds, seals and tuna." },
+  { id: "crab",    name: "Crabs",          emoji: "🦀", level: 2, x: 0.68, info: "Scavengers and hunters of clams, worms and small fish on the seafloor." },
+  { id: "squid",   name: "Squid",          emoji: "🦑", level: 2, x: 0.88, info: "Fast predators that eat fish and shrimp and are hunted by sperm whales and seals." },
+  { id: "tuna",    name: "Tuna",           emoji: "🐬", level: 3, x: 0.30, info: "Powerful mid-level predator feeding on herring, sardines and squid." },
+  { id: "seal",    name: "Seal",           emoji: "🦭", level: 3, x: 0.62, info: "Feeds on fish and squid; itself preyed upon by sharks and orcas." },
+  { id: "penguin", name: "Penguin",        emoji: "🐧", level: 3, x: 0.85, info: "Dives for fish and squid in cold southern waters." },
+  { id: "shark",   name: "Shark",          emoji: "🦈", level: 4, x: 0.40, info: "Apex predator regulating fish and seal populations, keeping the ecosystem balanced." },
+  { id: "orca",    name: "Orca",           emoji: "🐋", level: 4, x: 0.72, info: "Top of the food chain. Hunts seals, penguins, fish and even sharks." },
+];
+
+const EDGES = [
+  ["phyto", "zoo"], ["phyto", "herring"], ["phyto", "sardine"], ["phyto", "clam"],
+  ["algae", "urchin"], ["algae", "clam"], ["zoo", "herring"], ["zoo", "sardine"],
+  ["urchin", "crab"], ["clam", "crab"], ["clam", "seal"],
+  ["herring", "tuna"], ["herring", "seal"], ["herring", "penguin"],
+  ["sardine", "tuna"], ["sardine", "seal"], ["sardine", "penguin"],
+  ["crab", "tuna"], ["crab", "seal"],
+  ["squid", "tuna"], ["squid", "seal"], ["squid", "penguin"],
+  ["tuna", "shark"], ["tuna", "orca"],
+  ["seal", "shark"], ["seal", "orca"],
+  ["penguin", "orca"], ["shark", "orca"],
+];
+
+const svg = document.getElementById("graph");
+const wrap = document.getElementById("graph-wrap");
+const info = document.getElementById("info");
+const legend = document.getElementById("legend");
+const NS = "http://www.w3.org/2000/svg";
+let W = 0, H = 0;
+
+function pos(n) {
+  return { x: n.x * W, y: LEVELS[n.level].y * H };
+}
+
+function draw() {
+  W = wrap.clientWidth; H = wrap.clientHeight;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = "";
+  LEVELS.forEach(L => {
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("x", 14); t.setAttribute("y", L.y * H - 14);
+    t.setAttribute("class", "level-label");
+    t.textContent = L.name;
+    svg.appendChild(t);
+  });
+  EDGES.forEach(([a, b]) => {
+    const A = pos(NODES.find(n => n.id === a));
+    const B = pos(NODES.find(n => n.id === b));
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", `M ${A.x} ${A.y} C ${A.x} ${(A.y + B.y) / 2}, ${B.x} ${(A.y + B.y) / 2}, ${B.x} ${B.y}`);
+    p.setAttribute("class", "edge");
+    p.dataset.a = a; p.dataset.b = b;
+    svg.appendChild(p);
+  });
+  NODES.forEach(n => {
+    const p = pos(n);
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("class", "node");
+    g.dataset.id = n.id;
+    const c = document.createElementNS(NS, "circle");
+    c.setAttribute("cx", p.x); c.setAttribute("cy", p.y);
+    c.setAttribute("r", 20);
+    c.setAttribute("fill", LEVELS[n.level].color);
+    c.setAttribute("fill-opacity", 0.22);
+    c.setAttribute("stroke", LEVELS[n.level].color);
+    c.setAttribute("stroke-width", 2);
+    const e = document.createElementNS(NS, "text");
+    e.setAttribute("x", p.x); e.setAttribute("y", p.y + 8);
+    e.setAttribute("class", "emoji");
+    e.textContent = n.emoji;
+    const label = document.createElementNS(NS, "text");
+    label.setAttribute("x", p.x); label.setAttribute("y", p.y + 38);
+    label.textContent = n.name;
+    g.appendChild(c); g.appendChild(e); g.appendChild(label);
+    g.addEventListener("click", () => select(n.id));
+    svg.appendChild(g);
+  });
+}
+
+let selected = null;
+function select(id) {
+  selected = id;
+  const n = NODES.find(x => x.id === id);
+  const prey = EDGES.filter(e => e[1] === id).map(e => e[0]);
+  const predators = EDGES.filter(e => e[0] === id).map(e => e[1]);
+  document.querySelectorAll(".edge").forEach(p => {
+    const active = p.dataset.a === id || p.dataset.b === id;
+    p.classList.toggle("flow", active);
+    p.classList.toggle("dim", !active);
+  });
+  document.querySelectorAll(".node").forEach(g => {
+    const related = g.dataset.id === id || prey.includes(g.dataset.id) || predators.includes(g.dataset.id);
+    g.classList.toggle("selected", g.dataset.id === id);
+    g.classList.toggle("dim", !related);
+  });
+  const name = id => NODES.find(x => x.id === id);
+  info.innerHTML = `
+    <h2>${n.emoji} ${n.name}</h2>
+    <div class="trophic">${LEVELS[n.level].name} · Trophic level ${n.level + 1}</div>
+    <p>${n.info}</p>
+    <h3>Eats (${prey.length})</h3>
+    <ul>${prey.map(p => `<li data-id="${p}">${name(p).emoji} ${name(p).name}</li>`).join("") || "<li>—</li>"}</ul>
+    <h3>Eaten by (${predators.length})</h3>
+    <ul>${predators.map(p => `<li data-id="${p}">${name(p).emoji} ${name(p).name}</li>`).join("") || "<li>—</li>"}</ul>`;
+  info.querySelectorAll("li[data-id]").forEach(li =>
+    li.addEventListener("click", () => select(li.dataset.id)));
+}
+
+function reset() {
+  selected = null;
+  document.querySelectorAll(".edge").forEach(p => p.classList.remove("flow", "dim"));
+  document.querySelectorAll(".node").forEach(g => g.classList.remove("selected", "dim"));
+  info.innerHTML = `<h2>Select a species</h2><p>Click any organism in the food web to see what it eats, what eats it, and its role in the ecosystem.</p>`;
+}
+
+LEVELS.forEach(L => {
+  const s = document.createElement("span");
+  s.innerHTML = `<span class="dot" style="background:${L.color}"></span>${L.name}`;
+  legend.appendChild(s);
+});
+const btn = document.createElement("button");
+btn.id = "reset"; btn.textContent = "Reset view";
+btn.addEventListener("click", reset);
+legend.appendChild(btn);
+
+const ocean = document.getElementById("ocean");
+const ctx = ocean.getContext("2d");
+const fish = Array.from({ length: 14 }, () => ({
+  x: Math.random(), y: 0.1 + Math.random() * 0.85,
+  s: 6 + Math.random() * 14, v: 0.0004 + Math.random() * 0.0009,
+  o: 0.05 + Math.random() * 0.12, flip: Math.random() > 0.5 ? 1 : -1,
+}));
+const bubbles = Array.from({ length: 25 }, () => ({
+  x: Math.random(), y: Math.random(), r: 1 + Math.random() * 3, v: 0.0002 + Math.random() * 0.0006,
+}));
+function animate() {
+  ocean.width = innerWidth; ocean.height = innerHeight;
+  const g = ctx.createLinearGradient(0, 0, 0, ocean.height);
+  g.addColorStop(0, "#0a4d68"); g.addColorStop(0.5, "#063048"); g.addColorStop(1, "#02141f");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, ocean.width, ocean.height);
+  ctx.fillStyle = "rgba(180,230,255,0.5)";
+  bubbles.forEach(b => {
+    b.y -= b.v; if (b.y < 0) { b.y = 1; b.x = Math.random(); }
+    ctx.beginPath(); ctx.arc(b.x * ocean.width, b.y * ocean.height, b.r, 0, 7); ctx.fill();
+  });
+  fish.forEach(f => {
+    f.x += f.v * f.flip; if (f.x > 1.05) f.x = -0.05; if (f.x < -0.05) f.x = 1.05;
+    ctx.fillStyle = `rgba(126,220,255,${f.o})`;
+    const x = f.x * ocean.width, y = f.y * ocean.height, s = f.s;
+    ctx.beginPath();
+    ctx.ellipse(x, y, s, s * 0.45, 0, 0, 7);
+    ctx.moveTo(x - f.flip * s, y);
+    ctx.lineTo(x - f.flip * s * 1.6, y - s * 0.5);
+    ctx.lineTo(x - f.flip * s * 1.6, y + s * 0.5);
+    ctx.closePath(); ctx.fill();
+  });
+  requestAnimationFrame(animate);
+}
+
+addEventListener("resize", draw);
+draw();
+animate();
+</script>
+</body>
+</html>
