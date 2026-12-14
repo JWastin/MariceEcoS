@@ -80,6 +80,13 @@
     font-size: 12px; cursor: pointer;
   }
   #reset:hover { background: rgba(79, 216, 255, 0.12); }
+  .crosshair { stroke: rgba(255,255,255,0.55); stroke-width: 1; stroke-dasharray: 5 4; pointer-events: none; }
+  #graph-tooltip {
+    position: absolute; pointer-events: none; display: none;
+    background: rgba(2,20,31,0.92); border: 1px solid var(--line); border-radius: 6px;
+    padding: 5px 9px; font-size: 12px; color: var(--text); white-space: nowrap; z-index: 5;
+  }
+  #graph-tooltip .tt-level { color: var(--accent); }
   @media (max-width: 900px) {
     #app {
       grid-template-columns: 1fr;
@@ -107,7 +114,10 @@
     <h1>🌊 Marine Ecosystem — Trophic Network</h1>
     <p>Click a species to trace its energy flow. Arrows point from prey → predator.</p>
   </header>
-  <div id="graph-wrap"><svg id="graph"></svg></div>
+  <div id="graph-wrap">
+    <svg id="graph"></svg>
+    <div id="graph-tooltip"></div>
+  </div>
   <aside>
     <div id="light-panel">
       <h2>☀️ Sunlight vs depth</h2>
@@ -183,6 +193,7 @@ function draw() {
   W = wrap.clientWidth; H = wrap.clientHeight;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.innerHTML = "";
+  chV = chH = null;
   LEVELS.forEach(L => {
     const t = document.createElementNS(NS, "text");
     t.setAttribute("x", 14); t.setAttribute("y", L.y * H - 14);
@@ -303,6 +314,45 @@ function animate() {
   });
   requestAnimationFrame(animate);
 }
+
+const tooltip = document.getElementById("graph-tooltip");
+function makeCrosshair(id, horiz) {
+  const l = document.createElementNS(NS, "line");
+  l.setAttribute("id", id); l.setAttribute("class", "crosshair");
+  l.setAttribute("visibility", "hidden");
+  return l;
+}
+let chV, chH;
+svg.addEventListener("mousemove", e => {
+  const r = svg.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  if (!chV) { chV = makeCrosshair("ch-v"); chH = makeCrosshair("ch-h"); svg.appendChild(chV); svg.appendChild(chH); }
+  chV.setAttribute("x1", x); chV.setAttribute("x2", x);
+  chV.setAttribute("y1", 0); chV.setAttribute("y2", H);
+  chH.setAttribute("x1", 0); chH.setAttribute("x2", W);
+  chH.setAttribute("y1", y); chH.setAttribute("y2", y);
+  chV.setAttribute("visibility", "visible"); chH.setAttribute("visibility", "visible");
+  let best = null, bestD = 30;
+  NODES.forEach(n => {
+    const p = pos(n);
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d < bestD) { bestD = d; best = n; }
+  });
+  tooltip.style.display = "block";
+  tooltip.style.left = Math.min(x + 14, W - 190) + "px";
+  tooltip.style.top = Math.max(y - 10, 4) + "px";
+  if (best) {
+    tooltip.innerHTML = `${best.emoji} <b>${best.name}</b><br><span class="tt-level">Trophic level ${best.level + 1} (index ${best.level})</span> — ${LEVELS[best.level].name}`;
+  } else {
+    let li = 0;
+    LEVELS.forEach((L, i) => { if (y >= L.y * H - H * 0.11) li = i; });
+    tooltip.innerHTML = `x: ${Math.round(x)}, y: ${Math.round(y)}<br><span class="tt-level">Level index ${li} — ${LEVELS[li].name}</span>`;
+  }
+});
+svg.addEventListener("mouseleave", () => {
+  tooltip.style.display = "none";
+  if (chV) { chV.setAttribute("visibility", "hidden"); chH.setAttribute("visibility", "hidden"); }
+});
 
 const K_ATT = 0.05;
 const lightAt = z => 100 * Math.exp(-K_ATT * z);
