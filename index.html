@@ -333,7 +333,7 @@ function makeCrosshair(id, horiz) {
   return l;
 }
 let chV, chH;
-svg.addEventListener("mousemove", e => {
+svg.addEventListener("pointermove", e => {
   const r = svg.getBoundingClientRect();
   const x = e.clientX - r.left, y = e.clientY - r.top;
   if (!chV) { chV = makeCrosshair("ch-v"); chH = makeCrosshair("ch-h"); svg.appendChild(chV); svg.appendChild(chH); }
@@ -359,7 +359,7 @@ svg.addEventListener("mousemove", e => {
     tooltip.innerHTML = `x: ${Math.round(x)}, y: ${Math.round(y)}<br><span class="tt-level">Level index ${li} — ${LEVELS[li].name}</span>`;
   }
 });
-svg.addEventListener("mouseleave", () => {
+svg.addEventListener("pointerleave", () => {
   tooltip.style.display = "none";
   if (chV) { chV.setAttribute("visibility", "hidden"); chH.setAttribute("visibility", "hidden"); }
 });
@@ -428,7 +428,7 @@ function updateLight() {
 }
 slider.addEventListener("input", updateLight);
 const ltip = document.getElementById("light-tooltip");
-chart.addEventListener("mousemove", e => {
+chart.addEventListener("pointermove", e => {
   const r = chart.getBoundingClientRect();
   const ySvg = (e.clientY - r.top) / r.height * CH;
   const z = Math.max(0, Math.min(1000, (ySvg - PAD_T) / (CH - PAD_T - PAD_B) * 1000));
@@ -445,7 +445,7 @@ chart.addEventListener("mousemove", e => {
   ltip.style.top = (cy(z) / CH * 100) + "%";
   ltip.innerHTML = `${Math.round(z)} m — <b>${pct} %</b> light<br><span class="lt-zone">${zoneOf(z)} zone</span>`;
 });
-chart.addEventListener("mouseleave", () => { ltip.style.display = "none"; updateLight(); });
+chart.addEventListener("pointerleave", () => { ltip.style.display = "none"; updateLight(); });
 drawLightChart();
 
 addEventListener("resize", draw);
