@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Marine Ecosystem — Trophic Network</title>
+<style>
+  :root {
+    --deep: #02141f;
+    --panel: rgba(6, 34, 48, 0.82);
+    --line: rgba(126, 220, 255, 0.25);
+    --text: #d8f1f7;
+    --muted: #8fb8c4;
+    --accent: #4fd8ff;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    background: var(--deep);
+    color: var(--text);
+  }
+  #ocean { position: fixed; inset: 0; z-index: 0; }
+  #app {
+    position: relative; z-index: 1;
+    height: 100%;
+    display: grid;
+    grid-template-columns: 1fr 320px;
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas: "header header" "graph side" "legend legend";
+  }
+  header {
+    grid-area: header;
+    padding: 14px 22px;
+    display: flex; align-items: baseline; gap: 16px;
+    background: linear-gradient(180deg, rgba(2,20,31,0.95), rgba(2,20,31,0.55));
+  }
+  header h1 { font-size: 20px; font-weight: 600; letter-spacing: 0.5px; }
+  header p { font-size: 13px; color: var(--muted); }
+  #graph-wrap { grid-area: graph; position: relative; min-height: 0; }
+  svg { width: 100%; height: 100%; display: block; }
+  #graph, #light-chart { touch-action: none; }
+  .level-label { fill: var(--muted); font-size: 12px; letter-spacing: 2px; text-transform: uppercase; }
+  .edge { stroke: rgba(126, 220, 255, 0.35); stroke-width: 1.6; fill: none; transition: stroke 0.2s, stroke-width 0.2s, opacity 0.2s; }
+  .edge.flow { stroke: var(--accent); stroke-width: 3; opacity: 1; }
+  .edge.dim { opacity: 0.06; }
+  .node { cursor: pointer; }
+  .node circle { transition: r 0.15s, stroke 0.15s; }
+  .node:hover circle, .node.selected circle { stroke: #fff; stroke-width: 2.5; }
+  .node.dim { opacity: 0.25; }
+  .node text { fill: var(--text); font-size: 12.5px; text-anchor: middle; pointer-events: none; text-shadow: 0 1px 3px #000; }
+  .node .emoji { font-size: 22px; text-anchor: middle; pointer-events: none; }
+  aside {
+    grid-area: side;
+    background: var(--panel);
+    border-left: 1px solid var(--line);
+    padding: 18px;
+    overflow-y: auto;
+    backdrop-filter: blur(6px);
+  }
+  aside h2 { font-size: 16px; margin-bottom: 4px; }
+  aside .trophic { font-size: 12px; color: var(--accent); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; }
+  aside p { font-size: 13px; line-height: 1.55; color: var(--text); margin-bottom: 12px; }
+  aside h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 10px 0 4px; }
+  aside ul { list-style: none; font-size: 13px; }
+  aside li { padding: 3px 0 3px 14px; position: relative; cursor: pointer; }
+  aside li::before { content: "▸"; position: absolute; left: 0; color: var(--accent); }
+  aside li:hover { color: var(--accent); }
+  #legend {
+    grid-area: legend;
+    display: flex; gap: 22px; align-items: center;
+    padding: 10px 22px; font-size: 12px; color: var(--muted);
+    background: rgba(2, 20, 31, 0.85);
+    border-top: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  #reset {
+    margin-left: auto; background: transparent; color: var(--accent);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px;
+    font-size: 12px; cursor: pointer;
+  }
+  #reset:hover { background: rgba(79, 216, 255, 0.12); }
+  .crosshair { stroke: rgba(255,255,255,0.55); stroke-width: 1; stroke-dasharray: 5 4; pointer-events: none; }
+  #graph-tooltip {
+    position: absolute; pointer-events: none; display: none;
+    background: rgba(2,20,31,0.92); border: 1px solid var(--line); border-radius: 6px;
+    padding: 5px 9px; font-size: 12px; color: var(--text); white-space: nowrap; z-index: 5;
+  }
+  #graph-tooltip .tt-level { color: var(--accent); }
+  @media (max-width: 900px) {
+    #app {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto 55vh auto auto;
+      grid-template-areas: "header" "graph" "side" "legend";
+      overflow-y: auto;
+    }
+    html, body { overflow: auto; }
+    aside { border-left: none; border-top: 1px solid var(--line); }
+  }
+  #light-panel { border-bottom: 1px solid var(--line); padding-bottom: 14px; margin-bottom: 14px; }
+  #light-panel h2 { font-size: 15px; margin-bottom: 4px; }
+  .lp-sub { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  #light-chart-wrap { position: relative; }
+  #light-chart { width: 100%; height: auto; background: rgba(2, 20, 31, 0.6); border: 1px solid var(--line); border-radius: 8px; }
+  #light-tooltip {
+    position: absolute; pointer-events: none; display: none; z-index: 6;
+    background: rgba(2,20,31,0.94); border: 1px solid var(--accent); border-radius: 6px;
+    padding: 5px 9px; font-size: 12px; color: var(--text); white-space: nowrap;
+  }
+  #light-tooltip .lt-zone { color: var(--accent); }
+  #depth-slider { width: 100%; margin: 10px 0 6px; accent-color: var(--accent); }
+  #depth-readout { font-size: 13px; color: var(--accent); min-height: 18px; }
+  .zones { list-style: none; margin-top: 8px; }
+  .zones li { font-size: 12px; color: var(--muted); padding: 2px 0; }
+</style>
+</head>
+<body>
+<canvas id="ocean"></canvas>
+<div id="app">
+  <header>
+    <h1>🌊 Marine Ecosystem — Trophic Network</h1>
+    <p>Click a species to trace its energy flow. Arrows point from prey → predator.</p>
+  </header>
+  <div id="graph-wrap">
+    <svg id="graph"></svg>
+    <div id="graph-tooltip"></div>
+  </div>
+  <aside>
+    <div id="light-panel">
+      <h2>☀️ Sunlight vs depth</h2>
+      <p class="lp-sub">Light decays exponentially with depth (Beer–Lambert). Drag the slider:</p>
+      <div id="light-chart-wrap">
+        <svg id="light-chart" viewBox="0 0 260 180"></svg>
+        <div id="light-tooltip"></div>
+      </div>
+      <input type="range" id="depth-slider" min="0" max="1000" value="60" step="5">
+      <div id="depth-readout"></div>
+      <ul class="zones">
+        <li><span class="dot" style="background:#ffe066"></span>Euphotic (sunlit) 0–200 m — photosynthesis possible</li>
+        <li><span class="dot" style="background:#8a7a5c"></span>Dysphotic (twilight) 200–1000 m — too dark for photosynthesis</li>
+        <li><span class="dot" style="background:#0a1620"></span>Aphotic (midnight) below 1000 m — no sunlight at all</li>
+      </ul>
+    </div>
+    <div id="info">
+      <h2>Select a species</h2>
+      <p>Click any organism in the food web to see what it eats, what eats it, and its role in the ecosystem.</p>
+    </div>
+  </aside>
+  <div id="legend"></div>
+</div>
+
+<script>
+const LEVELS = [
+  { name: "Producers",            color: "#3ddc84", y: 0.10 },
+  { name: "Primary Consumers",    color: "#ffd166", y: 0.34 },
+  { name: "Secondary Consumers",  color: "#ff9f43", y: 0.58 },
+  { name: "Tertiary Consumers",   color: "#ff6b6b", y: 0.80 },
+  { name: "Apex Predators",       color: "#c77dff", y: 0.96 },
+];
+
+const NODES = [
+  { id: "phyto",   name: "Phytoplankton",  emoji: "🦠", level: 0, x: 0.22, info: "Microscopic algae that convert sunlight into energy via photosynthesis. The base of nearly all ocean food webs." },
+  { id: "algae",   name: "Seaweed / Kelp", emoji: "🌿", level: 0, x: 0.78, info: "Large photosynthetic algae forming kelp forests that shelter hundreds of species." },
+  { id: "zoo",     name: "Zooplankton",    emoji: "🪼", level: 1, x: 0.22, info: "Drifting tiny animals that graze on phytoplankton; a key link between producers and fish." },
+  { id: "urchin",  name: "Sea Urchin",     emoji: "🦔", level: 1, x: 0.55, info: "Grazes on kelp and algae. Overpopulation can strip kelp forests bare." },
+  { id: "clam",    name: "Clams & Mussels",emoji: "🐚", level: 1, x: 0.82, info: "Filter feeders that strain plankton from the water, improving clarity." },
+  { id: "herring", name: "Herring",        emoji: "🐟", level: 2, x: 0.16, info: "Small schooling fish that eat zooplankton and are eaten by almost everything larger." },
+  { id: "sardine", name: "Sardines",       emoji: "🐠", level: 2, x: 0.42, info: "Oily schooling fish feeding on plankton; a major food source for seabirds, seals and tuna." },
+  { id: "crab",    name: "Crabs",          emoji: "🦀", level: 2, x: 0.68, info: "Scavengers and hunters of clams, worms and small fish on the seafloor." },
+  { id: "squid",   name: "Squid",          emoji: "🦑", level: 2, x: 0.88, info: "Fast predators that eat fish and shrimp and are hunted by sperm whales and seals." },
+  { id: "tuna",    name: "Tuna",           emoji: "🐬", level: 3, x: 0.30, info: "Powerful mid-level predator feeding on herring, sardines and squid." },
+  { id: "seal",    name: "Seal",           emoji: "🦭", level: 3, x: 0.62, info: "Feeds on fish and squid; itself preyed upon by sharks and orcas." },
+  { id: "penguin", name: "Penguin",        emoji: "🐧", level: 3, x: 0.85, info: "Dives for fish and squid in cold southern waters." },
+  { id: "shark",   name: "Shark",          emoji: "🦈", level: 4, x: 0.40, info: "Apex predator regulating fish and seal populations, keeping the ecosystem balanced." },
+  { id: "orca",    name: "Orca",           emoji: "🐋", level: 4, x: 0.72, info: "Top of the food chain. Hunts seals, penguins, fish and even sharks." },
+];
+
+const EDGES = [
+  ["phyto", "zoo"], ["phyto", "herring"], ["phyto", "sardine"], ["phyto", "clam"],
+  ["algae", "urchin"], ["algae", "clam"], ["zoo", "herring"], ["zoo", "sardine"],
+  ["urchin", "crab"], ["clam", "crab"], ["clam", "seal"],
+  ["herring", "tuna"], ["herring", "seal"], ["herring", "penguin"],
+  ["sardine", "tuna"], ["sardine", "seal"], ["sardine", "penguin"],
+  ["crab", "tuna"], ["crab", "seal"],
+  ["squid", "tuna"], ["squid", "seal"], ["squid", "penguin"],
+  ["tuna", "shark"], ["tuna", "orca"],
+  ["seal", "shark"], ["seal", "orca"],
+  ["penguin", "orca"], ["shark", "orca"],
+];
+
+const svg = document.getElementById("graph");
+const wrap = document.getElementById("graph-wrap");
+const info = document.getElementById("info");
+const legend = document.getElementById("legend");
+const NS = "http://www.w3.org/2000/svg";
+let W = 0, H = 0;
+
+function pos(n) {
+  return { x: n.x * W, y: LEVELS[n.level].y * H };
+}
+
+function draw() {
+  W = wrap.clientWidth; H = wrap.clientHeight;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = "";
+  chV = chH = null;
+  LEVELS.forEach(L => {
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("x", 14); t.setAttribute("y", L.y * H - 14);
+    t.setAttribute("class", "level-label");
+    t.textContent = L.name;
+    svg.appendChild(t);
+  });
+  EDGES.forEach(([a, b]) => {
+    const A = pos(NODES.find(n => n.id === a));
+    const B = pos(NODES.find(n => n.id === b));
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", `M ${A.x} ${A.y} C ${A.x} ${(A.y + B.y) / 2}, ${B.x} ${(A.y + B.y) / 2}, ${B.x} ${B.y}`);
+    p.setAttribute("class", "edge");
+    p.dataset.a = a; p.dataset.b = b;
+    svg.appendChild(p);
+  });
+  NODES.forEach(n => {
+    const p = pos(n);
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("class", "node");
+    g.dataset.id = n.id;
+    const c = document.createElementNS(NS, "circle");
+    c.setAttribute("cx", p.x); c.setAttribute("cy", p.y);
+    c.setAttribute("r", 20);
+    c.setAttribute("fill", LEVELS[n.level].color);
+    c.setAttribute("fill-opacity", 0.22);
+    c.setAttribute("stroke", LEVELS[n.level].color);
+    c.setAttribute("stroke-width", 2);
+    const e = document.createElementNS(NS, "text");
+    e.setAttribute("x", p.x); e.setAttribute("y", p.y + 8);
+    e.setAttribute("class", "emoji");
+    e.textContent = n.emoji;
+    const label = document.createElementNS(NS, "text");
+    label.setAttribute("x", p.x); label.setAttribute("y", p.y + 38);
+    label.textContent = n.name;
+    g.appendChild(c); g.appendChild(e); g.appendChild(label);
+    g.addEventListener("click", () => select(n.id));
+    svg.appendChild(g);
+  });
+}
+
+let selected = null;
+function select(id) {
+  selected = id;
+  const n = NODES.find(x => x.id === id);
+  const prey = EDGES.filter(e => e[1] === id).map(e => e[0]);
+  const predators = EDGES.filter(e => e[0] === id).map(e => e[1]);
+  document.querySelectorAll(".edge").forEach(p => {
+    const active = p.dataset.a === id || p.dataset.b === id;
+    p.classList.toggle("flow", active);
+    p.classList.toggle("dim", !active);
+  });
+  document.querySelectorAll(".node").forEach(g => {
+    const related = g.dataset.id === id || prey.includes(g.dataset.id) || predators.includes(g.dataset.id);
+    g.classList.toggle("selected", g.dataset.id === id);
+    g.classList.toggle("dim", !related);
+  });
+  const name = id => NODES.find(x => x.id === id);
+  info.innerHTML = `
+    <h2>${n.emoji} ${n.name}</h2>
+    <div class="trophic">${LEVELS[n.level].name} · Trophic level ${n.level + 1}</div>
+    <p>${n.info}</p>
+    <h3>Eats (${prey.length})</h3>
+    <ul>${prey.map(p => `<li data-id="${p}">${name(p).emoji} ${name(p).name}</li>`).join("") || "<li>—</li>"}</ul>
+    <h3>Eaten by (${predators.length})</h3>
+    <ul>${predators.map(p => `<li data-id="${p}">${name(p).emoji} ${name(p).name}</li>`).join("") || "<li>—</li>"}</ul>`;
+  info.querySelectorAll("li[data-id]").forEach(li =>
+    li.addEventListener("click", () => select(li.dataset.id)));
+}
+
+function reset() {
+  selected = null;
+  document.querySelectorAll(".edge").forEach(p => p.classList.remove("flow", "dim"));
+  document.querySelectorAll(".node").forEach(g => g.classList.remove("selected", "dim"));
+  info.innerHTML = `<h2>Select a species</h2><p>Click any organism in the food web to see what it eats, what eats it, and its role in the ecosystem.</p>`;
+}
+
+LEVELS.forEach(L => {
+  const s = document.createElement("span");
+  s.innerHTML = `<span class="dot" style="background:${L.color}"></span>${L.name}`;
+  legend.appendChild(s);
+});
+const btn = document.createElement("button");
+btn.id = "reset"; btn.textContent = "Reset view";
+btn.addEventListener("click", reset);
+legend.appendChild(btn);
+
+const ocean = document.getElementById("ocean");
+const ctx = ocean.getContext("2d");
+const fish = Array.from({ length: 14 }, () => ({
+  x: Math.random(), y: 0.1 + Math.random() * 0.85,
+  s: 6 + Math.random() * 14, v: 0.0004 + Math.random() * 0.0009,
+  o: 0.05 + Math.random() * 0.12, flip: Math.random() > 0.5 ? 1 : -1,
+}));
+const bubbles = Array.from({ length: 25 }, () => ({
+  x: Math.random(), y: Math.random(), r: 1 + Math.random() * 3, v: 0.0002 + Math.random() * 0.0006,
+}));
+function animate() {
+  ocean.width = innerWidth; ocean.height = innerHeight;
+  const g = ctx.createLinearGradient(0, 0, 0, ocean.height);
+  g.addColorStop(0, "#0a4d68"); g.addColorStop(0.5, "#063048"); g.addColorStop(1, "#02141f");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, ocean.width, ocean.height);
+  ctx.fillStyle = "rgba(180,230,255,0.5)";
+  bubbles.forEach(b => {
+    b.y -= b.v; if (b.y < 0) { b.y = 1; b.x = Math.random(); }
+    ctx.beginPath(); ctx.arc(b.x * ocean.width, b.y * ocean.height, b.r, 0, 7); ctx.fill();
+  });
+  fish.forEach(f => {
+    f.x += f.v * f.flip; if (f.x > 1.05) f.x = -0.05; if (f.x < -0.05) f.x = 1.05;
+    ctx.fillStyle = `rgba(126,220,255,${f.o})`;
+    const x = f.x * ocean.width, y = f.y * ocean.height, s = f.s;
+    ctx.beginPath();
+    ctx.ellipse(x, y, s, s * 0.45, 0, 0, 7);
+    ctx.moveTo(x - f.flip * s, y);
+    ctx.lineTo(x - f.flip * s * 1.6, y - s * 0.5);
+    ctx.lineTo(x - f.flip * s * 1.6, y + s * 0.5);
+    ctx.closePath(); ctx.fill();
+  });
+  requestAnimationFrame(animate);
+}
+
+const tooltip = document.getElementById("graph-tooltip");
+function makeCrosshair(id, horiz) {
+  const l = document.createElementNS(NS, "line");
+  l.setAttribute("id", id); l.setAttribute("class", "crosshair");
+  l.setAttribute("visibility", "hidden");
+  return l;
+}
+let chV, chH;
+svg.addEventListener("pointermove", e => {
+  const r = svg.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  if (!chV) { chV = makeCrosshair("ch-v"); chH = makeCrosshair("ch-h"); svg.appendChild(chV); svg.appendChild(chH); }
+  chV.setAttribute("x1", x); chV.setAttribute("x2", x);
+  chV.setAttribute("y1", 0); chV.setAttribute("y2", H);
+  chH.setAttribute("x1", 0); chH.setAttribute("x2", W);
+  chH.setAttribute("y1", y); chH.setAttribute("y2", y);
+  chV.setAttribute("visibility", "visible"); chH.setAttribute("visibility", "visible");
+  let best = null, bestD = 30;
+  NODES.forEach(n => {
+    const p = pos(n);
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d < bestD) { bestD = d; best = n; }
+  });
+  tooltip.style.display = "block";
+  tooltip.style.left = Math.min(x + 14, W - 190) + "px";
+  tooltip.style.top = Math.max(y - 10, 4) + "px";
+  const depth = Math.max(0, Math.min(1000, y / H * 1000));
+  const lp = lightAt(depth);
+  const lpct = lp >= 0.01 ? lp.toFixed(2) : "<0.01";
+  const lightLine = `<br>☀️ ${Math.round(depth)} m: <b>${lpct} %</b> light — ${zoneOf(depth)} zone`;
+  if (best) {
+    tooltip.innerHTML = `${best.emoji} <b>${best.name}</b><br><span class="tt-level">Trophic level ${best.level + 1} (index ${best.level})</span> — ${LEVELS[best.level].name}${lightLine}`;
+  } else {
+    let li = 0;
+    LEVELS.forEach((L, i) => { if (y >= L.y * H - H * 0.11) li = i; });
+    tooltip.innerHTML = `x: ${Math.round(x)}, y: ${Math.round(y)}<br><span class="tt-level">Level index ${li} — ${LEVELS[li].name}</span>${lightLine}`;
+  }
+});
+svg.addEventListener("pointerleave", () => {
+  tooltip.style.display = "none";
+  if (chV) { chV.setAttribute("visibility", "hidden"); chH.setAttribute("visibility", "hidden"); }
+});
+
+const K_ATT = 0.05;
+const lightAt = z => 100 * Math.exp(-K_ATT * z);
+const zoneOf = z => z <= 200 ? "Euphotic (sunlit)" : z <= 1000 ? "Dysphotic (twilight)" : "Aphotic (midnight)";
+const chart = document.getElementById("light-chart");
+const slider = document.getElementById("depth-slider");
+const readout = document.getElementById("depth-readout");
+const CW = 260, CH = 180, PAD_L = 34, PAD_T = 10, PAD_B = 24, PAD_R = 8;
+const cy = z => PAD_T + (z / 1000) * (CH - PAD_T - PAD_B);
+const cx = p => PAD_L + (p / 100) * (CW - PAD_L - PAD_R);
+function drawLightChart() {
+  chart.innerHTML = "";
+  const bands = [[0, 200, "rgba(255,224,102,0.10)"], [200, 1000, "rgba(138,122,92,0.10)"], [1000, 1000, "rgba(10,22,32,0.0)"]];
+  bands.slice(0, 2).forEach(([a, b, c]) => {
+    const r = document.createElementNS(NS, "rect");
+    r.setAttribute("x", PAD_L); r.setAttribute("y", cy(a));
+    r.setAttribute("width", CW - PAD_L - PAD_R); r.setAttribute("height", cy(b) - cy(a));
+    r.setAttribute("fill", c);
+    chart.appendChild(r);
+  });
+  [0, 200, 1000].forEach(z => {
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("x", PAD_L - 4); t.setAttribute("y", cy(z) + 4);
+    t.setAttribute("text-anchor", "end"); t.setAttribute("font-size", "10");
+    t.setAttribute("fill", "#8fb8c4"); t.textContent = z + " m";
+    chart.appendChild(t);
+    const ln = document.createElementNS(NS, "line");
+    ln.setAttribute("x1", PAD_L); ln.setAttribute("x2", CW - PAD_R);
+    ln.setAttribute("y1", cy(z)); ln.setAttribute("y2", cy(z));
+    ln.setAttribute("stroke", "rgba(126,220,255,0.15)");
+    chart.appendChild(ln);
+  });
+  const xt = document.createElementNS(NS, "text");
+  xt.setAttribute("x", (PAD_L + CW - PAD_R) / 2); xt.setAttribute("y", CH - 6);
+  xt.setAttribute("text-anchor", "middle"); xt.setAttribute("font-size", "10");
+  xt.setAttribute("fill", "#8fb8c4"); xt.textContent = "% of surface light";
+  chart.appendChild(xt);
+  let d = "";
+  for (let z = 0; z <= 1000; z += 10) d += (z === 0 ? "M" : "L") + cx(lightAt(z)).toFixed(1) + " " + cy(z).toFixed(1) + " ";
+  const curve = document.createElementNS(NS, "path");
+  curve.setAttribute("d", d); curve.setAttribute("fill", "none");
+  curve.setAttribute("stroke", "#ffe066"); curve.setAttribute("stroke-width", 2.5);
+  chart.appendChild(curve);
+  const marker = document.createElementNS(NS, "line");
+  marker.id = "light-marker";
+  marker.setAttribute("stroke", "#4fd8ff"); marker.setAttribute("stroke-width", 2);
+  marker.setAttribute("stroke-dasharray", "4 3");
+  chart.appendChild(marker);
+  const dot = document.createElementNS(NS, "circle");
+  dot.id = "light-dot"; dot.setAttribute("r", 4.5);
+  dot.setAttribute("fill", "#4fd8ff"); dot.setAttribute("stroke", "#fff");
+  chart.appendChild(dot);
+  updateLight();
+}
+function updateLight() {
+  const z = +slider.value, p = lightAt(z);
+  const m = document.getElementById("light-marker");
+  m.setAttribute("x1", PAD_L); m.setAttribute("x2", CW - PAD_R);
+  m.setAttribute("y1", cy(z)); m.setAttribute("y2", cy(z));
+  const d = document.getElementById("light-dot");
+  d.setAttribute("cx", cx(p)); d.setAttribute("cy", cy(z));
+  readout.textContent = `At ${z} m: ${p >= 0.01 ? p.toFixed(2) : "<0.01"} % of surface light — ${zoneOf(z)} zone`;
+}
+slider.addEventListener("input", updateLight);
+const ltip = document.getElementById("light-tooltip");
+chart.addEventListener("pointermove", e => {
+  const r = chart.getBoundingClientRect();
+  const ySvg = (e.clientY - r.top) / r.height * CH;
+  const z = Math.max(0, Math.min(1000, (ySvg - PAD_T) / (CH - PAD_T - PAD_B) * 1000));
+  const p = lightAt(z);
+  const m = document.getElementById("light-marker");
+  m.setAttribute("x1", PAD_L); m.setAttribute("x2", CW - PAD_R);
+  m.setAttribute("y1", cy(z)); m.setAttribute("y2", cy(z));
+  const d = document.getElementById("light-dot");
+  d.setAttribute("cx", cx(p)); d.setAttribute("cy", cy(z));
+  const pct = p >= 0.01 ? p.toFixed(2) : "<0.01";
+  readout.textContent = `Cursor at ${Math.round(z)} m: ${pct} % of surface light — ${zoneOf(z)} zone`;
+  ltip.style.display = "block";
+  ltip.style.left = Math.min((e.clientX - r.left) / r.width * 100 + 3, 55) + "%";
+  ltip.style.top = (cy(z) / CH * 100) + "%";
+  ltip.innerHTML = `${Math.round(z)} m — <b>${pct} %</b> light<br><span class="lt-zone">${zoneOf(z)} zone</span>`;
+});
+chart.addEventListener("pointerleave", () => { ltip.style.display = "none"; updateLight(); });
+drawLightChart();
+
+addEventListener("resize", draw);
+draw();
+animate();
+</script>
+</body>
+</html>
