@@ -352,12 +352,16 @@ svg.addEventListener("pointermove", e => {
   tooltip.style.display = "block";
   tooltip.style.left = Math.min(x + 14, W - 190) + "px";
   tooltip.style.top = Math.max(y - 10, 4) + "px";
+  const depth = Math.max(0, Math.min(1000, y / H * 1000));
+  const lp = lightAt(depth);
+  const lpct = lp >= 0.01 ? lp.toFixed(2) : "<0.01";
+  const lightLine = `<br>☀️ ${Math.round(depth)} m: <b>${lpct} %</b> light — ${zoneOf(depth)} zone`;
   if (best) {
-    tooltip.innerHTML = `${best.emoji} <b>${best.name}</b><br><span class="tt-level">Trophic level ${best.level + 1} (index ${best.level})</span> — ${LEVELS[best.level].name}`;
+    tooltip.innerHTML = `${best.emoji} <b>${best.name}</b><br><span class="tt-level">Trophic level ${best.level + 1} (index ${best.level})</span> — ${LEVELS[best.level].name}${lightLine}`;
   } else {
     let li = 0;
     LEVELS.forEach((L, i) => { if (y >= L.y * H - H * 0.11) li = i; });
-    tooltip.innerHTML = `x: ${Math.round(x)}, y: ${Math.round(y)}<br><span class="tt-level">Level index ${li} — ${LEVELS[li].name}</span>`;
+    tooltip.innerHTML = `x: ${Math.round(x)}, y: ${Math.round(y)}<br><span class="tt-level">Level index ${li} — ${LEVELS[li].name}</span>${lightLine}`;
   }
 });
 svg.addEventListener("pointerleave", () => {
